@@ -1,0 +1,83 @@
+<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+  </head>
+
+  <body>
+    <h1>Generate Voice Demo</h1>
+
+    <form id="generateForm">
+      <textarea name="text" id="text" rows="6" cols="60" placeholder="Enter text..."></textarea><br/>
+
+      <label>Voice ID (optional)</label>
+      <input type="text" id="voice_id" name="voice_id" placeholder="e.g. Rachel or custom voice ID" /><br/>
+
+      <label>Async?</label>
+      <input type="checkbox" id="async" name="async" />
+
+      <button type="submit">Generate</button>
+    </form>
+
+    <div id="result"></div>
+
+    <script>
+      document.getElementById('generateForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const text = document.getElementById('text').value;
+        const voice_id = document.getElementById('voice_id').value;
+        const isAsync = document.getElementById('async').checked;   // FIXED
+
+        const payload = { text };
+        if (voice_id) payload.voice_id = voice_id;
+        if (isAsync) payload.async = true;                          // FIXED
+
+        const res = await fetch('/generate_voice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const json = await res.json();
+        const resultDiv = document.getElementById('result');
+
+        // async branch
+        if (res.status === 202 && json.status_url) {
+          resultDiv.innerHTML = 'Job queued. Polling...';
+
+          const statusUrl = json.status_url;
+          let tries = 0;
+
+          const iv = setInterval(async () => {
+            tries++;
+
+            const sres = await fetch(statusUrl);
+            const sjson = await sres.json();
+
+            if (sjson.status === 'done' && sjson.url) {
+              resultDiv.innerHTML = `<audio controls src="${sjson.url}"></audio>`;
+              clearInterval(iv);
+            } else if (sjson.status === 'failed') {
+              resultDiv.innerText = 'Failed: ' + sjson.error;
+              clearInterval(iv);
+            } else if (tries > 15) {
+              resultDiv.innerText = 'Taking longer — refresh later. Status: ' + sjson.status;
+              clearInterval(iv);
+            }
+
+          }, 2000);
+
+        // sync branch
+        } else if (res.status === 200 && json.url) {
+          resultDiv.innerHTML = `<audio controls src="${json.url}"></audio>`;
+
+        // error branch
+        } else {
+          resultDiv.innerText = 'Error: ' + (json.error || JSON.stringify(json));
+        }
+      });
+    </script>
+
+  </body>
+</html>
